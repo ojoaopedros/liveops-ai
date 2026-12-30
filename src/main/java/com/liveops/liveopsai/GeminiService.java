@@ -1,3 +1,4 @@
+
 package com.liveops.liveopsai;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -10,6 +11,8 @@ import java.util.Map;
 
 @Service
 public class GeminiService {
+
+    private static final String MODEL = "gemini-3.5-flash-lite";
 
     private static final String SYSTEM_PROMPT = """
             Você é o LiveOps AI, um assistente de apoio à equipe de TI de uma operação de transmissão esportiva ao vivo.
@@ -36,29 +39,64 @@ public class GeminiService {
     @Value("${GEMINI_API_KEY:}")
     private String apiKey;
 
-
     @SuppressWarnings("unchecked")
     public String analisar(String alerta) {
-        if (apiKey.isBlank()) {
-            throw new IllegalStateException("Variável de ambiente GEMINI_API_KEY não configurada.");
+
+        if (apiKey == null || apiKey.isBlank()) {
+            throw new IllegalStateException(
+                    "Variável de ambiente GEMINI_API_KEY não configurada."
+            );
         }
 
         Map<String, Object> body = Map.of(
-                "systemInstruction", Map.of("parts", List.of(Map.of("text", SYSTEM_PROMPT))),
-                "contents", List.of(Map.of("parts", List.of(Map.of("text", "ALERTA RECEBIDO:\n" + alerta)))),
-                "generationConfig", Map.of("temperature", 0.2));
+                "systemInstruction",
+                Map.of("parts", List.of(
+                        Map.of("text", SYSTEM_PROMPT)
+                )),
+                "contents",
+                List.of(Map.of("parts", List.of(
+                        Map.of("text", "ALERTA RECEBIDO:\n" + alerta)
+                ))),
+                "generationConfig",
+                Map.of("temperature", 0.2)
+        );
 
         Map<String, Object> resp = client.post()
-                .uri("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent")
+                .uri("https://generativelanguage.googleapis.com/v1beta/models/"
+                        + MODEL + ":generateContent")
                 .header("x-goog-api-key", apiKey)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(body)
                 .retrieve()
                 .body(Map.class);
 
-        List<Map<String, Object>> candidates = (List<Map<String, Object>>) resp.get("candidates");
-        Map<String, Object> content = (Map<String, Object>) candidates.get(0).get("content");
-        List<Map<String, Object>> parts = (List<Map<String, Object>>) content.get("parts");
+        if (resp == null || !resp.containsKey("candidates")) {
+            throw new IllegalStateException(
+                    "A API Gemini não retornou candidatos de resposta."
+            );
+        }
+
+        List<Map<String, Object>> candidates =
+                (List<Map<String, Object>>) resp.get("candidates");
+
+        if (candidates == null || candidates.isEmpty()) {
+            throw new IllegalStateException(
+                    "O Gemini não retornou uma resposta válida."
+            );
+        }
+
+        Map<String, Object> content =
+                (Map<String, Object>) candidates.get(0).get("content");
+
+        List<Map<String, Object>> parts =
+                (List<Map<String, Object>>) content.get("parts");
+
+        if (parts == null || parts.isEmpty()) {
+            throw new IllegalStateException(
+                    "A resposta do Gemini não contém texto."
+            );
+        }
+
         return (String) parts.get(0).get("text");
     }
 }
